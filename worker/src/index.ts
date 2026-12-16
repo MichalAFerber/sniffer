@@ -1,5 +1,13 @@
 const MAX_BODY = 1_048_576;
 const BATCH_CHUNK = 200;
+// The sensor resends every host and service on each flush (30 s), and D1 bills
+// a row written per table row plus one per index entry touched. A host or
+// service whose stored values would not change is rewritten only once its
+// last_seen has advanced this far, so a stored last_seen may trail the
+// sensor's by up to this much. No reader needs finer: /v1/hosts, /v1/services,
+// and /v1/map order by last_seen with no time window, and the only window in
+// the Worker (the 1 h of flow edges in /v1/map) reads flows, not last_seen.
+const LAST_SEEN_RESOLUTION_MINUTES = 5;
 
 type Sensor = {
   id: string;
@@ -193,7 +201,13 @@ async function ingest(request: Request, env: Env): Promise<Response> {
            vendor=CASE WHEN excluded.vendor!='' THEN excluded.vendor ELSE hosts.vendor END,
            sources=excluded.sources,
            last_seen=excluded.last_seen,
-           first_seen=MIN(hosts.first_seen, excluded.first_seen)`,
+           first_seen=MIN(hosts.first_seen, excluded.first_seen)
+         WHERE (excluded.ipv6!='' AND excluded.ipv6!=hosts.ipv6)
+           OR (excluded.hostname!='' AND excluded.hostname!=hosts.hostname)
+           OR (excluded.vendor!='' AND excluded.vendor!=hosts.vendor)
+           OR excluded.sources!=hosts.sources
+           OR excluded.first_seen<hosts.first_seen
+           OR julianday(excluded.last_seen)>=julianday(hosts.last_seen, '+${LAST_SEEN_RESOLUTION_MINUTES} minutes')`,
       ).bind(
         sid,
         h.mac ?? "",
@@ -216,7 +230,11 @@ async function ingest(request: Request, env: Env): Promise<Response> {
            name=CASE WHEN excluded.name!='' THEN excluded.name ELSE services.name END,
            banner=CASE WHEN excluded.banner!='' THEN excluded.banner ELSE services.banner END,
            last_seen=excluded.last_seen,
-           first_seen=MIN(services.first_seen, excluded.first_seen)`,
+           first_seen=MIN(services.first_seen, excluded.first_seen)
+         WHERE (excluded.name!='' AND excluded.name!=services.name)
+           OR (excluded.banner!='' AND excluded.banner!=services.banner)
+           OR excluded.first_seen<services.first_seen
+           OR julianday(excluded.last_seen)>=julianday(services.last_seen, '+${LAST_SEEN_RESOLUTION_MINUTES} minutes')`,
       ).bind(sid, s.ip, s.port, s.proto, s.name ?? "", s.banner ?? "", s.first_seen, s.last_seen),
     );
   }
