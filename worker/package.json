@@ -12,10 +12,10 @@
     "d1:migrate:remote": "wrangler d1 migrations apply sniffer --remote"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.10.4",
+    "@cloudflare/vitest-plugin": "^1.11.3",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.1"
+    "wrangler": "^4.173.1"
   },
   "overrides": {
     "zod@<4.6.6": "^4.6.6",
